@@ -449,6 +449,7 @@
         <p class="muted" style="margin:4px 0 0">${escapeHtml(trip.purpose || "Business trip")}</p>
         <p class="muted" style="margin:2px 0 0">${fmtDate(trip.start_date)} – ${fmtDate(trip.end_date)}</p>
         <p class="muted" id="status-dates" style="margin:2px 0 0">${statusDatesText(trip)}</p>
+        <button class="btn btn-outline btn-sm" data-action="edit-trip" style="margin-top:8px;">✏️ Edit trip</button>
         <div class="divider"></div>
         <div class="total-bar"><span>Total</span><span>${fmtMoney(trip.total)}</span></div>
         <div class="status-stepper" style="margin-top:10px;">
@@ -602,7 +603,69 @@
     document.body.appendChild(backdrop);
   }
 
+  function openEditTripModal(trip) {
+    const modal = openModal(`
+      <div class="modal-header">
+        <h2 style="margin:0;">Edit trip</h2>
+        <button class="modal-close" data-close aria-label="Cancel">&times;</button>
+      </div>
+      <div id="edit-trip-error"></div>
+      <form id="edit-trip-form">
+        <label>Client
+          <input list="edit-client-list" name="client_name" value="${escapeHtml(trip.client_name)}" placeholder="Type or select a client" required>
+          <datalist id="edit-client-list">
+            ${state.clients.map((c) => `<option value="${escapeHtml(c.name)}">`).join("")}
+          </datalist>
+        </label>
+        <label>Trip purpose
+          <input type="text" name="purpose" value="${escapeHtml(trip.purpose || "")}" placeholder="e.g. HIPAA risk assessment on-site visit">
+        </label>
+        <div class="inline-row date-row">
+          <label>Start date
+            <input type="date" name="start_date" value="${escapeHtml(trip.start_date || "")}" required>
+          </label>
+          <label>End date
+            <input type="date" name="end_date" value="${escapeHtml(trip.end_date || "")}" required>
+          </label>
+        </div>
+        <div class="send-actions">
+          <button class="btn btn-primary" type="submit">Save changes</button>
+          <button class="btn btn-outline" type="button" data-close>Cancel</button>
+        </div>
+      </form>
+    `);
+    modal.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => modal.remove()));
+
+    modal.querySelector("#edit-trip-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = Object.fromEntries(new FormData(e.target).entries());
+      const errorBox = modal.querySelector("#edit-trip-error");
+      errorBox.innerHTML = "";
+      const restore = setBusy(e.target.querySelector('button[type=submit]'), "Saving…");
+      try {
+        const changes = {
+          purpose: payload.purpose,
+          start_date: payload.start_date,
+          end_date: payload.end_date,
+        };
+        const clientName = payload.client_name.trim();
+        if (clientName !== trip.client_name) {
+          const client = await api("/api/clients", { method: "POST", json: { name: clientName } });
+          state.clients = [];
+          changes.client_id = client.id;
+        }
+        await api(`/api/trips/${trip.id}`, { method: "PATCH", json: changes });
+        modal.remove();
+        renderTripDetail(trip.id);
+      } catch (err) {
+        errorBox.innerHTML = `<div class="error-msg">${escapeHtml(err.message)}</div>`;
+        restore();
+      }
+    });
+  }
+
   function bindTripDetailEvents(root, trip) {
+    root.querySelector('[data-action="edit-trip"]').addEventListener("click", () => openEditTripModal(trip));
     root.querySelector('[data-action="add-expense"]').addEventListener("click", () => openExpenseModal(trip.id));
     root.querySelector('[data-action="add-expense-manual"]').addEventListener("click", () => openExpenseModal(trip.id, null, { openPhotoPicker: false }));
     root.querySelector('[data-action="download-report"]').addEventListener("click", async (e) => {

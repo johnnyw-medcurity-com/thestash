@@ -396,6 +396,17 @@ def update_trip(trip_id):
     if "status" in fields and fields["status"] not in TRIP_STATUSES:
         db.close()
         return jsonify({"error": f"Status must be one of: {', '.join(TRIP_STATUSES)}"}), 400
+    # Edits follow the same rules as creating a trip.
+    if "purpose" in fields:
+        fields["purpose"] = (fields["purpose"] or "").strip()
+    if any(not fields[k] for k in ("start_date", "end_date") if k in fields):
+        db.close()
+        return jsonify({"error": "Start and end dates are required"}), 400
+    if "client_id" in fields and not db.execute(
+        "SELECT 1 FROM clients WHERE id = ?", (fields["client_id"],)
+    ).fetchone():
+        db.close()
+        return jsonify({"error": "Client not found"}), 404
 
     # Stamp the date a trip reached each stage; moving back a stage clears the
     # later dates so they never describe a status the trip isn't in. Stepping
